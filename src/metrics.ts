@@ -21,6 +21,44 @@ export interface MetricsOptions {
   reporter?: Reporter
   groups?: MetricGroup[]
   compressions?: Compression[]
+  /** Added to every sample, such as `{ app: 'shop' }`, to tell apart the metrics of several apps. */
+  labels?: Record<string, string>
+}
+
+/** The labels the metrics set themselves, which `--label` can't set too. */
+const OWN_LABELS = [
+  'bundle',
+  'origin',
+  'type',
+  'route',
+  'url',
+  'package',
+  'compression',
+]
+
+/** The labels of `--label key=value` options, checked to be valid in the Prometheus format. */
+export function parseLabels(options: string[]): Record<string, string> {
+  const labels: Record<string, string> = {}
+  for (const option of options) {
+    const separator = option.indexOf('=')
+    const key = option.slice(0, separator).trim()
+    const value = option.slice(separator + 1)
+    if (separator === -1 || !/^[a-z_]\w*$/i.test(key)) {
+      throw new Error(`--label takes a key and a value, such as --label app=shop, and the key has letters, digits and underscores, not ${option}.`)
+    }
+    // Prometheus keeps names that start with two underscores for itself.
+    if (key.startsWith('__')) {
+      throw new Error(`--label keys can't start with two underscores, as ${key} does.`)
+    }
+    if (OWN_LABELS.includes(key)) {
+      throw new Error(`--label can't set ${key}, which the metrics set themselves.`)
+    }
+    if (key in labels) {
+      throw new Error(`--label sets ${key} twice.`)
+    }
+    labels[key] = value
+  }
+  return labels
 }
 
 interface Sample {
@@ -62,16 +100,25 @@ function capitalize(text: string) {
 }
 
 /** The sizes of a run, one sample per size and compression. */
-export function collectMetrics(data: RunData, { groups = DEFAULT_METRIC_GROUPS, compressions = COMPRESSIONS }: MetricsOptions = {}): Sample[] {
+export function collectMetrics(data: RunData, { groups = DEFAULT_METRIC_GROUPS, compressions = COMPRESSIONS, labels: extraLabels = {} }: MetricsOptions = {}): Sample[] {
   const samples: Sample[] = []
+  // The values of the extra labels lead each title, as `shop: Client build`, so the charts of several apps differ too.
+  const values = Object.values(extraLabels).filter(Boolean)
+  const titlePrefix = values.length > 0
+    ? `${values.join(', ')}: `
+    : ''
   const add = (name: string, labels: Record<string, string>, sizes: Sizes, title: string) => {
     // A compression listed twice would write the same sample twice, which Prometheus doesn't allow.
     for (const compression of new Set(compressions)) {
       samples.push({
         name,
-        labels: { ...labels, compression },
+        labels: {
+          ...extraLabels,
+          ...labels,
+          compression,
+        },
         value: bytes(sizes[compression]),
-        title: `${title} (${compression})`,
+        title: `${titlePrefix}${title} (${compression})`,
       })
     }
   }

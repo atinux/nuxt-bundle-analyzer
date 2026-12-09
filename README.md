@@ -231,6 +231,15 @@ npx nuxt-bundle-analyzer metrics --name=ci --output=metrics.txt
 
 Each size is written uncompressed, gzipped, and with Brotli, in a `compression` label. `--compression=brotli` writes only one of them.
 
+`--label key=value` adds a label to every sample, and can be repeated. In a monorepo, it tells apart the metrics of each app, which otherwise have the same names and labels:
+
+```bash
+npx nuxt-bundle-analyzer metrics apps/shop --name=ci --label app=shop --output=shop.txt
+# nuxt_bundle_bytes{app="shop",bundle="client",compression="gzip"} 412345
+```
+
+With `--reporter=github-action-benchmark`, the label's value leads each name instead, as in `shop: Client build (gzip)`.
+
 On GitLab, the merge request widget compares the report with the latest one of the target branch, so run the job on that branch's pipelines too:
 
 ```yaml
