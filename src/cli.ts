@@ -8,7 +8,7 @@ import { join, resolve } from 'pathe'
 
 import { readRunData, renderComment } from './comment'
 import { findPullRequest, postComment } from './github'
-import { COMPRESSIONS, DEFAULT_METRIC_GROUPS, METRIC_GROUPS, parseLabels, renderMetrics, REPORTERS } from './metrics'
+import { COMPRESSIONS, DEFAULT_METRIC_GROUPS, METRIC_GROUPS, parseLabels, parsePrefix, renderMetrics, REPORTERS } from './metrics'
 import bundleAnalyzer from './module'
 import { defaultRunsDir, toSlug } from './runs'
 import { serve } from './serve'
@@ -68,6 +68,8 @@ Options for metrics:
   --label <key=value>    Add this label to every sample, such as app=shop to tell apart the apps
                          of a monorepo; github-action-benchmark puts its value before each name
                          (repeatable)
+  --prefix <prefix>      Put this before every metric's name, such as shop for
+                         shop_nuxt_bundle_bytes; github-action-benchmark puts it before each name
 `
 
 const { values, positionals } = parseArgs({
@@ -98,6 +100,7 @@ const { values, positionals } = parseArgs({
     'metrics': { type: 'string' },
     'compression': { type: 'string' },
     'label': { type: 'string', multiple: true, default: [] },
+    'prefix': { type: 'string' },
     'help': { type: 'boolean', short: 'h' },
   },
 })
@@ -314,6 +317,9 @@ async function main() {
         ? undefined
         : oneOf('--compression', values.compression.split(','), COMPRESSIONS),
       labels: parseLabels(values.label),
+      prefix: values.prefix === undefined
+        ? undefined
+        : parsePrefix(values.prefix),
     }
     const metrics = renderMetrics(await readRunData(join(runsDir, toSlug(values.name))), options)
     if (values.output) {

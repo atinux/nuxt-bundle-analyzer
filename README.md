@@ -238,7 +238,14 @@ npx nuxt-bundle-analyzer metrics apps/shop --name=ci --label app=shop --output=s
 # nuxt_bundle_bytes{app="shop",bundle="client",compression="gzip"} 412345
 ```
 
-With `--reporter=github-action-benchmark`, the label's value leads each name instead, as in `shop: Client build (gzip)`.
+`--prefix` puts a prefix before every metric's name instead, which groups each app's metrics in GitLab's widget:
+
+```bash
+npx nuxt-bundle-analyzer metrics apps/shop --name=ci --prefix shop --output=shop.txt
+# shop_nuxt_bundle_bytes{bundle="client",compression="gzip"} 412345
+```
+
+With `--reporter=github-action-benchmark`, the prefix and the labels' values lead each name instead, as in `shop: Client build (gzip)`.
 
 On GitLab, the merge request widget compares the report with the latest one of the target branch, so run the job on that branch's pipelines too:
 

@@ -23,6 +23,16 @@ export interface MetricsOptions {
   compressions?: Compression[]
   /** Added to every sample, such as `{ app: 'shop' }`, to tell apart the metrics of several apps. */
   labels?: Record<string, string>
+  /** Put before every metric's name, such as `shop` for `shop_nuxt_bundle_bytes`, to tell apart the metrics of several apps. */
+  prefix?: string
+}
+
+/** The prefix of `--prefix`, checked to make valid metric names in the Prometheus format, without the underscore that joins it. */
+export function parsePrefix(option: string): string {
+  if (!/^[a-z]\w*$/i.test(option)) {
+    throw new Error(`--prefix takes a letter, then letters, digits and underscores, such as --prefix shop, not ${option}.`)
+  }
+  return option.replace(/_+$/, '')
 }
 
 /** The labels the metrics set themselves, which `--label` can't set too. */
@@ -64,6 +74,7 @@ export function parseLabels(options: string[]): Record<string, string> {
 interface Sample {
   /** The Prometheus metric, whose samples differ by their labels. */
   name: string
+  help: string
   labels: Record<string, string>
   value: number
   /** The name github-action-benchmark charts it under. */
@@ -100,18 +111,25 @@ function capitalize(text: string) {
 }
 
 /** The sizes of a run, one sample per size and compression. */
-export function collectMetrics(data: RunData, { groups = DEFAULT_METRIC_GROUPS, compressions = COMPRESSIONS, labels: extraLabels = {} }: MetricsOptions = {}): Sample[] {
+export function collectMetrics(data: RunData, { groups = DEFAULT_METRIC_GROUPS, compressions = COMPRESSIONS, labels: extraLabels = {}, prefix }: MetricsOptions = {}): Sample[] {
   const samples: Sample[] = []
-  // The values of the extra labels lead each title, as `shop: Client build`, so the charts of several apps differ too.
-  const values = Object.values(extraLabels).filter(Boolean)
-  const titlePrefix = values.length > 0
-    ? `${values.join(', ')}: `
+  const namePrefix = prefix
+    ? `${prefix}_`
+    : ''
+  // The prefix and the values of the extra labels lead each title, as `shop: Client build`, so the charts of several apps differ too.
+  const leads = [
+    prefix,
+    ...Object.values(extraLabels),
+  ].filter(Boolean)
+  const titlePrefix = leads.length > 0
+    ? `${leads.join(', ')}: `
     : ''
   const add = (name: string, labels: Record<string, string>, sizes: Sizes, title: string) => {
     // A compression listed twice would write the same sample twice, which Prometheus doesn't allow.
     for (const compression of new Set(compressions)) {
       samples.push({
-        name,
+        name: `${namePrefix}${name}`,
+        help: HELP[name]!,
         labels: {
           ...extraLabels,
           ...labels,
@@ -218,7 +236,7 @@ function renderPrometheus(samples: Sample[]) {
   }
   const lines: string[] = []
   for (const [name, list] of byName) {
-    lines.push(`# HELP ${name} ${HELP[name]}`, `# TYPE ${name} gauge`)
+    lines.push(`# HELP ${name} ${list[0]!.help}`, `# TYPE ${name} gauge`)
     for (const sample of list) {
       const labels = Object.entries(sample.labels).map(([key, value]) => `${key}="${labelValue(value)}"`).join(',')
       lines.push(`${name}{${labels}} ${sample.value}`)
