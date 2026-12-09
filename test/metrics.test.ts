@@ -2,7 +2,7 @@ import type { Bundle, NuxtData, RunData, Source } from '../viewer/app/utils/data
 
 import { describe, expect, it } from 'vitest'
 
-import { renderMetrics } from '../src/metrics'
+import { parseLabels, parsePrefix, renderMetrics } from '../src/metrics'
 
 type Chunk = NuxtData['chunks'][string]
 
@@ -203,5 +203,78 @@ describe('renderMetrics', () => {
       { name: 'Route / initial load (gzip)', unit: 'bytes', value: 1020 },
       { name: `Route ${TRICKY_ROUTE} initial load (gzip)`, unit: 'bytes', value: 500 },
     ])
+  })
+
+  it('adds the labels to every sample, ahead of its own, and puts their values before github-action-benchmark\'s names', () => {
+    const labels = { app: 'shop', team: 'a"b' }
+    expect(samples(renderMetrics(run(), {
+      groups: ['totals'],
+      compressions: ['brotli'],
+      labels,
+    })).slice(0, 2)).toEqual([
+      'nuxt_bundle_bytes{app="shop",team="a\\"b",bundle="client",compression="brotli"} 300',
+      'nuxt_bundle_bytes{app="shop",team="a\\"b",bundle="server",compression="brotli"} 900',
+    ])
+    expect(JSON.parse(renderMetrics(run(), {
+      reporter: 'github-action-benchmark',
+      groups: ['totals'],
+      compressions: ['gzip'],
+      labels: { app: 'shop' },
+    }))[0]).toEqual({ name: 'shop: Client build (gzip)', unit: 'bytes', value: 600 })
+  })
+})
+
+describe('parseLabels', () => {
+  it('reads key=value, keeping any = in the value', () => {
+    expect(parseLabels(['app=shop', 'query=a=b', 'empty='])).toEqual({ app: 'shop', query: 'a=b', empty: '' })
+    expect(parseLabels([])).toEqual({})
+  })
+
+  it('refuses labels the Prometheus format doesn\'t allow, or that the metrics set themselves', () => {
+    expect(() => parseLabels(['app'])).toThrow('--label takes a key and a value')
+    expect(() => parseLabels(['=shop'])).toThrow('--label takes a key and a value')
+    expect(() => parseLabels(['my-app=shop'])).toThrow('--label takes a key and a value')
+    expect(() => parseLabels(['1app=shop'])).toThrow('--label takes a key and a value')
+    expect(() => parseLabels(['__name__=shop'])).toThrow('two underscores')
+    expect(() => parseLabels(['bundle=shop'])).toThrow('which the metrics set themselves')
+    expect(() => parseLabels(['app=shop', 'app=admin'])).toThrow('sets app twice')
+  })
+})
+
+describe('prefix', () => {
+  it('puts the prefix before every metric\'s name, in the samples and in HELP and TYPE, and before github-action-benchmark\'s names', () => {
+    expect(renderMetrics(run(), {
+      groups: ['totals'],
+      compressions: ['brotli'],
+      prefix: 'shop',
+      labels: { region: 'eu' },
+    }).split('\n').slice(0, 4)).toEqual([
+      '# HELP shop_nuxt_bundle_bytes Total size of the client or server build.',
+      '# TYPE shop_nuxt_bundle_bytes gauge',
+      'shop_nuxt_bundle_bytes{region="eu",bundle="client",compression="brotli"} 300',
+      'shop_nuxt_bundle_bytes{region="eu",bundle="server",compression="brotli"} 900',
+    ])
+    expect(JSON.parse(renderMetrics(run(), {
+      reporter: 'github-action-benchmark',
+      groups: ['totals'],
+      compressions: ['gzip'],
+      prefix: 'shop',
+      labels: { region: 'eu' },
+    }))[0]).toEqual({ name: 'shop, eu: Client build (gzip)', unit: 'bytes', value: 600 })
+  })
+
+  it('takes a prefix that makes valid metric names, joined with one underscore', () => {
+    expect(parsePrefix('shop')).toBe('shop')
+    expect(parsePrefix('shop_')).toBe('shop')
+    expect(parsePrefix('my_shop2')).toBe('my_shop2')
+    for (const prefix of [
+      '',
+      '_shop',
+      '2shop',
+      'my-shop',
+      'shop:',
+    ]) {
+      expect(() => parsePrefix(prefix)).toThrow('--prefix takes a letter')
+    }
   })
 })
