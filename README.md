@@ -101,7 +101,7 @@ Set `NUXT_BUNDLE_ANALYZER_NAME` to name these runs, or `bundleAnalyzer.name` in 
 Runs are kept in `node_modules/.cache/nuxt-bundle-analyzer`.
 
 > [!WARNING]
-> The analysis build turns on source maps. Run `nuxt build` before you deploy.
+> The analysis build turns on source maps and a fixed build ID. Run `nuxt build` before you deploy.
 
 ## Comparisons on pull requests
 
